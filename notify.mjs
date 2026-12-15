@@ -24,6 +24,8 @@ const noSheet = (day) => !!TIMETABLE.OFFD[day];
 // From this day on, the 06:00 run locks the day's holder into the day's override slot, so the
 // page shows that member and never recomputes him later. Earlier days are left alone.
 const LOCK_START = '2026-12-16';
+// Groups whose day gets locked at 06:00. Add a code here to widen it to another group.
+const LOCK_GROUPS = ['SHGG62'];
 
 // Write the day's holder into the group's override slot (the app's own manual-assignment field).
 // "-" means nobody takes the sheet that day.
@@ -190,19 +192,23 @@ async function main() {
     const who = ordered.find((m) => m.uid === assignee);
     console.log(code, '->', who ? who.n + ' (' + who.s + ')' : 'nobody', '| subscription:', subs[assignee] ? 'yes' : 'no');
     if (done[today]) continue;
-    // 06:00 decision: with no override for the day yet, lock the pick into the day and notify.
-    // Once a day carries an override, it is already decided and is never recomputed or re-sent.
-    if (existingOverride !== undefined) {
-      console.log('  already decided for today, leaving it alone');
+    if (LOCK_GROUPS.includes(code)) {
+      // 06:00 decision: with no override for the day yet, lock the pick into the day and notify.
+      // Once a day carries an override it is already decided and is never recomputed or re-sent.
+      if (existingOverride !== undefined) {
+        console.log('  already decided for today, leaving it alone');
+        continue;
+      }
+      if (!assignee) {
+        console.log('  nobody to pick today');
+        continue;
+      }
+      if (today >= LOCK_START) {
+        const ok = await lockDay(code, today, assignee);
+        console.log(ok ? '  locked to ' + assignee : '  lock failed');
+      }
+    } else if (!assignee) {
       continue;
-    }
-    if (!assignee) {
-      console.log('  nobody to pick today');
-      continue;
-    }
-    if (today >= LOCK_START) {
-      const ok = await lockDay(code, today, assignee);
-      console.log(ok ? '  locked to ' + assignee : '  lock failed');
     }
     const raw = subs[assignee];
     if (!raw) continue;
