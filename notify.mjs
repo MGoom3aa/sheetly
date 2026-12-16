@@ -24,8 +24,12 @@ const noSheet = (day) => !!TIMETABLE.OFFD[day];
 // From this day on, the 06:00 run locks the day's holder into the day's override slot, so the
 // page shows that member and never recomputes him later. Earlier days are left alone.
 const LOCK_START = '2026-12-16';
-// Groups whose day gets locked at 06:00. Add a code here to widen it to another group.
-const LOCK_GROUPS = ['SHGG62'];
+// Groups the 06:00 run acts on at all: it locks the day and notifies for these, and does nothing
+// whatsoever for any other group (no lock, no push, no write). Add a code here to widen it.
+const ACTIVE_GROUPS = (process.env.SHEETLY_GROUPS || 'SHGG62')
+  .split(',')
+  .map((s) => s.trim())
+  .filter(Boolean);
 
 // Write the day's holder into the group's override slot (the app's own manual-assignment field).
 // "-" means nobody takes the sheet that day.
@@ -123,6 +127,10 @@ async function main() {
   let sent = 0;
   for (const doc of docs) {
     const code = doc.name.split('/').pop();
+    if (!ACTIVE_GROUPS.includes(code)) {
+      console.log(code, '-> skipped: not an active group for the 06:00 run');
+      continue;
+    }
     const f = doc.fields || {};
     let wd = strField(f, 'wd').split(',').filter((v) => v !== '').map(Number).filter((v) => v >= 0 && v <= 6);
     if (!wd.length) wd = [0, 1, 2, 3, 4];
@@ -192,23 +200,24 @@ async function main() {
     const who = ordered.find((m) => m.uid === assignee);
     console.log(code, '->', who ? who.n + ' (' + who.s + ')' : 'nobody', '| subscription:', subs[assignee] ? 'yes' : 'no');
     if (done[today]) continue;
-    if (LOCK_GROUPS.includes(code)) {
-      // 06:00 decision: with no override for the day yet, lock the pick into the day and notify.
-      // Once a day carries an override it is already decided and is never recomputed or re-sent.
-      if (existingOverride !== undefined) {
-        console.log('  already decided for today, leaving it alone');
-        continue;
-      }
-      if (!assignee) {
-        console.log('  nobody to pick today');
-        continue;
-      }
-      if (today >= LOCK_START) {
-        const ok = await lockDay(code, today, assignee);
-        console.log(ok ? '  locked to ' + assignee : '  lock failed');
-      }
-    } else if (!assignee) {
+    // 06:00 decision: with no override for the day yet, lock the pick into the day and notify.
+    // Once a day carries an override it is already decided and is never recomputed or re-sent.
+    if (existingOverride !== undefined) {
+      console.log('  already decided for today, leaving it alone');
       continue;
+    }
+    if (!assignee) {
+      console.log('  nobody to pick today');
+      continue;
+    }
+    if (today >= LOCK_START) {
+      const ok = await lockDay(code, today, assignee);
+      if (!ok) {
+        // A pick that was never frozen must not be announced.
+        console.log('  lock write failed, not notifying anyone today');
+        continue;
+      }
+      console.log('  locked to ' + assignee);
     }
     const raw = subs[assignee];
     if (!raw) continue;
