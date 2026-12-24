@@ -31,6 +31,24 @@ const ACTIVE_GROUPS = (process.env.SHEETLY_GROUPS || 'SHGG62')
   .map((s) => s.trim())
   .filter(Boolean);
 
+// Per-day marker: records that today's notification already went out, so a second run the same day
+// never sends it twice.
+async function markNotified(code, day, uid) {
+  const url = FS + '/' + encodeURIComponent(code) + '?updateMask.fieldPaths=' + encodeURIComponent('nf.`' + day + '`');
+  try {
+    const res = await fetch(url, {
+      method: 'PATCH',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ fields: { nf: { mapValue: { fields: { [day]: { stringValue: uid } } } } } }),
+    });
+    if (!res.ok) console.log('  marker write failed', res.status, await res.text());
+    return res.ok;
+  } catch (e) {
+    console.log('  marker write failed', e.message);
+    return false;
+  }
+}
+
 // Write the day's holder into the group's override slot (the app's own manual-assignment field).
 // "-" means nobody takes the sheet that day.
 async function lockDay(code, day, uid) {
@@ -155,6 +173,7 @@ async function main() {
     const done = mapField(f, 'd');
     const burnt = mapField(f, 'b');
     const overrides = mapField(f, 'o');
+    const notified = mapField(f, 'nf');
     const attendance = nestedMapField(f, 'a');
     const subs = mapField(f, 'ps');
     const cutoff = strField(f, 'ct');
@@ -200,24 +219,36 @@ async function main() {
     const who = ordered.find((m) => m.uid === assignee);
     console.log(code, '->', who ? who.n + ' (' + who.s + ')' : 'nobody', '| subscription:', subs[assignee] ? 'yes' : 'no');
     if (done[today]) continue;
-    // 06:00 decision: with no override for the day yet, lock the pick into the day and notify.
-    // Once a day carries an override it is already decided and is never recomputed or re-sent.
-    if (existingOverride !== undefined) {
-      console.log('  already decided for today, leaving it alone');
+    if (notified[today]) {
+      console.log('  already notified today, nothing to do');
       continue;
     }
-    if (!assignee) {
-      console.log('  nobody to pick today');
-      continue;
-    }
-    if (today >= LOCK_START) {
-      const ok = await lockDay(code, today, assignee);
-      if (!ok) {
-        // A pick that was never frozen must not be announced.
-        console.log('  lock write failed, not notifying anyone today');
+    // A day that already carries a holder keeps that holder: only the notification fires here.
+    // A day with no holder yet gets the pick locked in first, and is never announced if that fails.
+    if (existingOverride === undefined) {
+      if (!assignee) {
+        console.log('  nobody to pick today');
         continue;
       }
-      console.log('  locked to ' + assignee);
+      if (today >= LOCK_START) {
+        const ok = await lockDay(code, today, assignee);
+        if (!ok) {
+          // A pick that was never frozen must not be announced.
+          console.log('  lock write failed, not notifying anyone today');
+          continue;
+        }
+        console.log('  locked to ' + assignee);
+      }
+    } else {
+      if (!assignee) {
+        console.log('  day is passed, nobody to notify');
+        continue;
+      }
+      console.log('  already locked to ' + assignee + ', notifying only');
+    }
+    if (!(await markNotified(code, today, assignee))) {
+      console.log('  marker write failed, not notifying anyone today');
+      continue;
     }
     const raw = subs[assignee];
     if (!raw) continue;
