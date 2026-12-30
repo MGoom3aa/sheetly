@@ -135,11 +135,11 @@ body{background:var(--ground)}
 @keyframes wLine{0%,15%{stroke-dashoffset:11}55%,100%{stroke-dashoffset:0}}
 @keyframes wBlink{0%,92%,100%{transform:scaleY(1)}95%{transform:scaleY(.12)}}
 .topbar{animation:fadeIn .45s ease both}
-.card,.hero,.stats,.section-head{animation:rise .42s cubic-bezier(.22,.9,.3,1) both}
-.hero{animation-delay:.04s}
-.card:nth-of-type(2){animation-delay:.05s}
-.card:nth-of-type(3){animation-delay:.09s}
-.card:nth-of-type(4){animation-delay:.13s}
+.app{animation:fadeIn .28s ease both}
+@keyframes pageIn{from{opacity:0;transform:translate3d(var(--px,18px),6px,0) scale(.985)}to{opacity:1;transform:none}}
+@keyframes pageOut{from{opacity:1;transform:none}to{opacity:0;transform:translate3d(var(--pxo,-18px),0,0) scale(.99)}}
+.tab-panel-in{animation:pageIn .34s cubic-bezier(.22,1.18,.36,1) both;will-change:transform,opacity}
+.tab-panel-out{animation:pageOut .16s cubic-bezier(.4,0,.9,.55) both;will-change:transform,opacity;pointer-events:none}
 .tab svg{transition:transform .18s ease}
 .tab:active svg{transform:scale(.86)}
 .tab-on svg{animation:pop .45s cubic-bezier(.34,1.56,.64,1)}
@@ -218,6 +218,48 @@ react/cjs/react-jsx-runtime.production.min.js:
    *)
 */
 
+</script>
+
+<script>
+(function(){
+  try{ if(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) return; }catch(e){}
+  var busy=false, allow=false, EXIT=165, ENTER=380;
+  function panels(){
+    var nav=document.querySelector('.tabs'); if(!nav||!nav.parentNode) return null;
+    var out=[], el=nav.nextElementSibling;
+    while(el){ if(!(el.classList&&(el.classList.contains('foot')||el.classList.contains('toast')))) out.push(el); el=el.nextElementSibling; }
+    return out.length?out:null;
+  }
+  function tabList(){ return Array.prototype.slice.call(document.querySelectorAll('.tab')); }
+  document.addEventListener('click',function(e){
+    var t=e.target&&e.target.closest?e.target.closest('.tab'):null;
+    if(!t||allow) return;
+    if(t.classList.contains('tab-on')) return;
+    var nodes=panels(); if(!nodes) return;
+    var list=tabList(), from=-1, to=list.indexOf(t);
+    for(var i=0;i<list.length;i++){ if(list[i].classList.contains('tab-on')){ from=i; break; } }
+    if(from<0||to<0||from===to) return;
+    e.preventDefault(); e.stopPropagation();
+    if(busy) return;
+    busy=true;
+    var rtl=getComputedStyle(document.documentElement).direction==='rtl';
+    var dir=(to>from)?-1:1; if(!rtl) dir=-dir;
+    var dist=22;
+    nodes.forEach(function(n){ n.style.setProperty('--pxo',(-dir*dist)+'px'); n.classList.add('tab-panel-out'); });
+    setTimeout(function(){
+      nodes.forEach(function(n){ n.classList.remove('tab-panel-out'); n.style.removeProperty('--pxo'); });
+      allow=true; t.click(); allow=false;
+      requestAnimationFrame(function(){
+        var fresh=panels()||[];
+        fresh.forEach(function(n){ n.style.setProperty('--px',(dir*dist)+'px'); n.classList.add('tab-panel-in'); });
+        setTimeout(function(){
+          fresh.forEach(function(n){ n.classList.remove('tab-panel-in'); n.style.removeProperty('--px'); });
+          busy=false;
+        },ENTER);
+      });
+    },EXIT);
+  },true);
+})();
 </script>
 </body>
 </html>
